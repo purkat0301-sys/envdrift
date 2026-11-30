@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "envdrift"
-version = "0.1.0"
+version = "0.2.0"
 description = "Keep .env, .env.example and your code in sync: missing and extra keys, env vars used in code but undocumented, lint, safe sync and export."
 readme = "README.md"
 license = { file = "LICENSE" }

@@ -140,3 +140,87 @@ def test_cli_init_and_export(tmp_path, capsys):
     assert capsys.readouterr().out == "TOKEN=\nDEBUG=true\n"
     assert main(["export", str(env), "--format", "docker"]) == 0
     assert capsys.readouterr().out == "TOKEN=abc\nDEBUG=true\n"
+
+
+# --- lint --fix ---------------------------------------------------------------
+
+from envdrift.fix import fix_text  # noqa: E402
+
+
+def test_fix_spacing_quoting_and_trailing_whitespace():
+    res = fix_text("A = 1\nexport B=hello world # greeting\nC=ok   \n")
+    assert res.text == 'A=1\nexport B="hello world" # greeting\nC=ok\n'
+    assert {r for _, r in res.changes} == {"space-around-equals", "unquoted-space", "trailing-whitespace"}
+    entries, problems = parse(res.text)
+    assert lint(entries, problems) == []
+
+
+def test_fix_escapes_quotes_and_backslashes():
+    res = fix_text('A=say "hi" C:\\x\n')
+    entries, _ = parse(res.text)
+    assert entries[0].value == 'say "hi" C:\\x'
+
+
+def test_fix_leaves_quoted_multiline_and_comments_alone():
+    text = '# comment  \nKEY="line one\nline two"\nB=\'x y\'\n'
+    res = fix_text(text)
+    assert res.text == text
+    assert res.changes == []
+
+
+def test_fix_never_renames_keys():
+    res = fix_text("lower = 1\n")
+    assert res.text == "lower=1\n"
+    assert any("never renamed" in reason for _, reason in res.skipped)
+
+
+def test_fix_duplicates_need_a_choice():
+    text = "A=1\nB=2\nA=3\n"
+    assert fix_text(text).text == text
+    assert fix_text(text, lambda k, f, l: "first").text == "A=1\nB=2\n"
+    assert fix_text(text, lambda k, f, l: "last").text == "B=2\nA=3\n"
+    assert fix_text(text, lambda k, f, l: "skip").text == text
+
+
+def test_fix_dedupe_drops_whole_multiline_value():
+    text = 'A="x\ny"\nB=1\nA=2\n'
+    assert fix_text(text, lambda *_: "last").text == "B=1\nA=2\n"
+
+
+def test_fix_keeps_bom_and_missing_final_newline():
+    assert fix_text("\ufeffA = 1").text == "\ufeffA=1"
+
+
+def test_cli_lint_fix_in_place(tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_text("A = 1\nA=2\nB=x y\n")
+    assert main(["lint", "--fix", str(env)]) == 1  # duplicate is left without --dedupe
+    assert env.read_text() == 'A=1\nA=2\nB="x y"\n'
+    out = capsys.readouterr().out
+    assert "fixed: space-around-equals" in out and "duplicate-key" in out
+    assert main(["lint", "--fix", "--dedupe", "last", str(env)]) == 0
+    assert env.read_text() == 'A=2\nB="x y"\n'
+
+
+def test_cli_lint_dry_run_writes_nothing(tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_text("A = secretvalue\n")
+    assert main(["lint", "--dry-run", str(env)]) == 1
+    assert env.read_text() == "A = secretvalue\n"
+    captured = capsys.readouterr()
+    assert "would fix: space-around-equals" in captured.out
+    assert "secretvalue" not in captured.out + captured.err
+    env.write_text("A=1\n")
+    assert main(["lint", "--dry-run", str(env)]) == 0
+
+
+def test_cli_lint_fix_stdin_prints_fixed_text(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("A = 1\n"))
+    assert main(["lint", "--fix", "-"]) == 0
+    assert capsys.readouterr().out == "A=1\n"
+
+
+def test_pre_commit_hooks_file_lists_hooks():
+    text = (Path(__file__).resolve().parents[1] / ".pre-commit-hooks.yaml").read_text()
+    for hook in ("envdrift-lint", "envdrift-lint-fix"):
+        assert f"- id: {hook}\n" in text

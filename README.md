@@ -37,6 +37,8 @@ A plain linter checks syntax. **envdrift checks the three-way contract**: exampl
 - 🩹 **Sync**: appends missing keys to `.env` with the example's default; never edits or deletes your lines (`--dry-run` to preview)
 - 🏗️ **Init**: turns a real `.env` into a `.env.example`, blanking secrets but keeping safe defaults like `DEBUG=true` or `PORT=8080`
 - 🧹 **Lint**: duplicate keys, invalid names, spaces around `=`, unquoted spaces, unclosed quotes, trailing whitespace; reads **stdin** with `-`
+- 🔧 **Lint `--fix`**: rewrites spacing, quoting and trailing whitespace in place; removes duplicate keys only after you pick which copy stays (`--dedupe first|last` or a prompt); `--dry-run` to preview
+- 🪝 **pre-commit hooks**: `envdrift-lint` and `envdrift-lint-fix`
 - 📦 **Export** to JSON, shell `export`, Docker `--env-file`, or `$GITHUB_ENV` (multi-line safe)
 - 🙈 **Ignore lists** with globs (`--ignore 'AWS_*'` or a `.envdriftignore` file)
 - 🔒 Values are never printed by `check`; 🪶 zero dependencies; `--json` and exit codes for CI
@@ -68,7 +70,19 @@ flowchart LR
 | `envdrift sync` | Append missing keys to `.env` |
 | `envdrift init [.env]` | Print a safe `.env.example` built from a real `.env` |
 | `envdrift lint [files or -]` | Syntax and style problems |
+| `envdrift lint --fix [files]` | Fix formatting in place (`--dry-run` to preview, `--dedupe first\|last` for duplicates) |
 | `envdrift export [file] --format json\|shell\|docker\|github` | Convert an env file |
+
+## Use it with pre-commit
+
+```yaml
+- repo: https://github.com/purkat0301-sys/envdrift
+  rev: <commit SHA or release tag>
+  hooks:
+    - id: envdrift-lint-fix
+```
+
+`envdrift-lint` only reports; `envdrift-lint-fix` fixes formatting and fails the commit so you can review the change. Both skip `.env.example`.
 
 ## Use it in CI
 
@@ -87,7 +101,7 @@ The code here is written from scratch.
 | | envdrift | dotenv-linter |
 |---|---|---|
 | Syntax / style lint | ✅ basic set | ✅ larger set, very fast |
-| Auto-fix lint problems | ❌ (planned) | ✅ |
+| Auto-fix lint problems | ✅ formatting only; duplicates need a choice | ✅ |
 | Compare env files | ✅ against an example | ✅ |
 | Scan source code for undocumented vars | ✅ 9 languages | ❌ |
 | Fill missing keys from the example | ✅ `sync` | requested in #728 |
@@ -106,6 +120,8 @@ Status of the dotenv-linter feature requests is as of 2026-11-29. If you need th
 
 **Does `sync` overwrite anything?** No. It only appends missing keys under a comment.
 
+**What does `lint --fix` change?** Spaces around `=`, trailing whitespace, and unquoted values with spaces (they get double quotes). It never renames keys, never touches multi-line values, and never prints values. A duplicate key stays until you choose which copy to keep.
+
 ## Limitations
 
 - Code scanning is regex based: it finds literal names, not computed ones.
@@ -114,7 +130,7 @@ Status of the dotenv-linter feature requests is as of 2026-11-29. If you need th
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md): `lint --fix`, pre-commit hook, type hints in `.env.example` (`# type: url`), monorepo mode.
+See [ROADMAP.md](ROADMAP.md): type hints in `.env.example` (`# type: url`), monorepo mode, variable expansion.
 
 ## Related tools
 
