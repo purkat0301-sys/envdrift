@@ -1,0 +1,21 @@
+# Hooks for https://pre-commit.com. Use them from your own .pre-commit-config.yaml:
+#
+#   - repo: https://github.com/purkat0301-sys/envdrift
+#     rev: <commit SHA or release tag>
+#     hooks:
+#       - id: envdrift-lint        # report problems, change nothing
+#       - id: envdrift-lint-fix    # or: fix formatting in place
+- id: envdrift-lint
+  name: envdrift lint
+  description: Lint .env files (syntax, duplicates, spacing, quoting).
+  entry: envdrift lint
+  language: python
+  files: '(^|/)\.env(\.[^/]+)?$'
+  exclude: '\.(example|sample|template)$'
+- id: envdrift-lint-fix
+  name: envdrift lint --fix
+  description: Auto-fix formatting in .env files; duplicate keys are reported, not removed.
+  entry: envdrift lint --fix
+  language: python
+  files: '(^|/)\.env(\.[^/]+)?$'
+  exclude: '\.(example|sample|template)$'

@@ -68,18 +68,65 @@ def cmd_check(a) -> int:
     return 1 if failed else 0
 
 
+def _ask_duplicate(key: str, first: int, last: int) -> str:
+    """Interactive choice for a duplicate key. Values are never shown."""
+    try:
+        with open("/dev/tty", "r+", encoding="utf-8") as tty:
+            tty.write(f"{key} is set on line {first} and line {last}. Keep [f]irst, [l]ast or [s]kip? ")
+            tty.flush()
+            answer = tty.readline().strip().lower()
+    except OSError:
+        return "skip"
+    return {"f": "first", "first": "first", "l": "last", "last": "last"}.get(answer, "skip")
+
+
+def _fix_file(a, path: str) -> int:
+    from .fix import fix_text
+    name, text = _read(path)
+    if a.dedupe:
+        def choose(_key, _first, _last):
+            return a.dedupe
+    elif path != "-" and not a.dry_run and sys.stdin.isatty():
+        choose = _ask_duplicate
+    else:
+        choose = None
+    res = fix_text(text, choose)
+    if path == "-":
+        sys.stdout.write(res.text)
+    elif res.text != text and not a.dry_run:
+        Path(path).write_text(res.text, encoding="utf-8")
+    out = sys.stderr if path == "-" else sys.stdout
+    verb = "would fix" if a.dry_run else "fixed"
+    for line, rule in res.changes:
+        print(f"{name}:{line}: {verb}: {rule}", file=out)
+    for line, reason in res.skipped:
+        print(f"{name}:{line}: not fixed: {reason}", file=out)
+    return len(res.changes)
+
+
 def cmd_lint(a) -> int:
+    from .parser import parse
+    if a.dry_run:
+        a.fix = True
     bad = 0
     for path in a.files:
+        if a.fix:
+            pending = _fix_file(a, path)
+            if a.dry_run:
+                bad += pending
+            if path == "-" or a.dry_run:
+                continue
         name, text = _read(path)
-        from .parser import parse
         entries, problems = parse(text)
         for p in lint(entries, problems):
             if p.rule in a.ignore_rule:
                 continue
             bad += 1
             print(f"{name}:{p.line}: {p.rule}: {p.message}")
-    print(f"{bad} problem(s)", file=sys.stderr)
+    if a.dry_run:
+        print(f"{bad} fix(es) pending", file=sys.stderr)
+    elif not (a.fix and all(f == "-" for f in a.files)):
+        print(f"{bad} problem(s)" + (" left after fix" if a.fix else ""), file=sys.stderr)
     return 1 if bad else 0
 
 
@@ -148,6 +195,9 @@ def main(argv=None) -> int:
     l = sub.add_parser("lint", help="lint .env syntax (use - for stdin)")
     l.add_argument("files", nargs="*", default=[".env"])
     l.add_argument("--ignore-rule", action="append", default=[])
+    l.add_argument("--fix", action="store_true", help="rewrite formatting problems in place (stdin: print fixed text)")
+    l.add_argument("--dry-run", action="store_true", help="list the fixes --fix would make, write nothing")
+    l.add_argument("--dedupe", choices=["first", "last"], help="with --fix: remove duplicate keys, keeping this copy")
 
     s = sub.add_parser("scan", help="list env vars referenced in source code")
     s.add_argument("root", nargs="?", default=".")
